@@ -1,0 +1,68 @@
+# 부산 도시철도 시간표를 한 달에 한 번 공공데이터 API 에서 받아 subway/v1/ 에 올린다.
+# 부산 버스맵 앱이 주 1회(와이파이) subway/v1/manifest.json 을 보고 새 시간표면 받아 간다.
+# 공개 저장소라 GitHub Actions 사용 시간은 무료(한도 없음). 한 번 도는 데 10분 안팎.
+#
+# 원본: 부산 버스맵 앱 저장소 tools/data_repo/ (도구 tools/update_subway_data.py 도 앱 저장소가 원본 — 고치면 여기로 복사)
+name: 부산 지하철 시간표 갱신
+
+on:
+  schedule:
+    - cron: "23 19 2 * *"   # 매달 3일 04:23 (한국 시간) — 정각·30분은 GitHub 예약이 밀리거나 빠져서 23분
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "열차 수가 15% 넘게 바뀌어도 올림 (시간표 개정을 확인한 뒤에만)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: subway-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      # 문제가 있으면(역 시간표 빠짐·열차 수 급변·키 오류) 종료 코드가 0 이 아니어서 올리지 않고,
+      # 실행 실패 메일이 저장소 주인에게 간다. 개정이 맞으면 Actions 탭에서 force 를 켜고 다시 실행.
+      - name: 시간표·공휴일 받아 올릴 파일 만들기
+        env:
+          SUBWAY_SERVICE_KEY: ${{ secrets.SUBWAY_SERVICE_KEY }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          if [ -z "$SUBWAY_SERVICE_KEY" ]; then
+            echo "::error::저장소 Settings > Secrets and variables > Actions 에 SUBWAY_SERVICE_KEY 가 없어요"
+            exit 1
+          fi
+          args="--stations-from subway/v1/subway_stations.tsv --publish subway/v1"
+          if [ "$FORCE" = "true" ]; then args="$args --force-publish"; fi
+          python -u tools/update_subway_data.py $args
+
+      # 공개 저장소는 60일 동안 커밋이 없으면 GitHub 이 예약 실행을 멈춘다 → 시간표가 그대로여도 확인한 날(last_check.txt)은 커밋.
+      # 폰은 manifest.json 의 fetched 만 보므로 시간표가 바뀌지 않은 달에는 다시 받지 않는다.
+      - name: 올리기 (바뀐 것이 없어도 확인한 날은 남김)
+        run: |
+          now=$(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M')
+          if git diff --quiet -- subway/v1; then
+            msg="subway: ${now} 확인 — 시간표 바뀐 것 없음"
+          else
+            fetched=$(python -c "import json; print(json.load(open('subway/v1/manifest.json'))['fetched'])")
+            trains=$(python -c "import json; print(json.load(open('subway/v1/manifest.json'))['trains'])")
+            msg="subway: ${fetched} 시간표 (열차 ${trains}회)"
+          fi
+          echo "${now} KST" > last_check.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add subway/v1 last_check.txt
+          git commit -m "$msg"
+          git push

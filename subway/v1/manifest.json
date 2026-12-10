@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "fetched": "2026-12-11",
+  "stations": 158,
+  "trains": 131647,
+  "files": {
+    "subway_timetable.txt.gz": {
+      "sha256": "2141030558679e3f93415cb3ba377417db7d76d8d50ff282d1f29f9cb1dba304",
+      "bytes": 244699
+    },
+    "subway_holidays.txt": {
+      "sha256": "0e62d5898e278dd02045f4a0a3d985eedf7f32799853ef9f4f6208eff81ecb73",
+      "bytes": 1245
+    }
+  }
+}
