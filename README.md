@@ -23,6 +23,7 @@ GitHub Actions 가 한 달에 한 번 공공데이터 API 에서 새로 받아 �
 ## 갱신 방식
 
 - `.github/workflows/update-subway.yml`: 매달 3일 04:23(한국 시간) `tools/update_subway_data.py --stations-from … --publish subway/v1`
+  — 실패하면(API 장애 등) 6·10·17일에 다시 시도합니다 (그달에 이미 성공했으면 그날은 바로 끝남).
 - 모든 역에 시간표가 있고, 지난번보다 열차 수가 15% 넘게 바뀌지 않았을 때만 올립니다 (아니면 실행 실패로 알림).
   시간표 개정이 맞으면 Actions 탭 → 이 워크플로 → Run workflow → `force` 를 켜고 실행.
 - 내용이 지난번과 같으면 시간표는 그대로 두고 확인한 날(`last_check.txt`)만 남깁니다 (폰도 다시 받지 않음).

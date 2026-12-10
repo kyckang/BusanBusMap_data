@@ -1,13 +1,15 @@
 # 부산 도시철도 시간표를 한 달에 한 번 공공데이터 API 에서 받아 subway/v1/ 에 올린다.
 # 부산 버스맵 앱이 주 1회(와이파이) subway/v1/manifest.json 을 보고 새 시간표면 받아 간다.
-# 공개 저장소라 GitHub Actions 사용 시간은 무료(한도 없음). 한 번 도는 데 10분 안팎.
+# 공개 저장소라 GitHub Actions 사용 시간은 무료(한도 없음). 한 번 도는 데 15분 안팎 (역마다 API 호출).
+# 3일 실행이 실패하면(API 장애 등) 6·10·17일에 다시 시도한다 — 그달에 이미 성공했으면 그날은 바로 끝난다.
 #
 # 원본: 부산 버스맵 앱 저장소 tools/data_repo/ (도구 tools/update_subway_data.py 도 앱 저장소가 원본 — 고치면 여기로 복사)
 name: 부산 지하철 시간표 갱신
 
 on:
   schedule:
-    - cron: "23 19 2 * *"   # 매달 3일 04:23 (한국 시간) — 정각·30분은 GitHub 예약이 밀리거나 빠져서 23분
+    - cron: "23 19 2 * *"        # 매달 3일 04:23 (한국 시간) — 정각·30분은 GitHub 예약이 밀리거나 빠져서 23분
+    - cron: "23 19 5,9,16 * *"   # 6·10·17일 04:23 — 그달 실행이 아직 성공하지 못했을 때만 다시 시도
   workflow_dispatch:
     inputs:
       force:
@@ -29,13 +31,32 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # 다시 시도하는 날(6·10·17일)에는 그달에 이미 성공했는지(last_check.txt 가 이번 달인지) 보고 했으면 건너뜀.
+      # 3일 정기 실행과 손으로 돌린 실행은 항상 한다.
+      - name: 이번 달 이미 성공했는지 확인
+        id: gate
+        env:
+          TRIGGER: ${{ github.event.schedule }}
+        run: |
+          month=$(TZ=Asia/Seoul date '+%Y-%m')
+          last=$(cut -c1-7 last_check.txt 2>/dev/null || true)
+          if [ "$TRIGGER" = "23 19 5,9,16 * *" ] && [ "$last" = "$month" ]; then
+            echo "이번 달(${month})은 이미 확인했어요 — 다시 시도하지 않음"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "실행 (마지막 확인: ${last:-없음}, 이번 달: ${month})"
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/setup-python@v7
+        if: steps.gate.outputs.skip != 'true'
         with:
           python-version: "3.12"
 
       # 문제가 있으면(역 시간표 빠짐·열차 수 급변·키 오류) 종료 코드가 0 이 아니어서 올리지 않고,
       # 실행 실패 메일이 저장소 주인에게 간다. 개정이 맞으면 Actions 탭에서 force 를 켜고 다시 실행.
       - name: 시간표·공휴일 받아 올릴 파일 만들기
+        if: steps.gate.outputs.skip != 'true'
         env:
           SUBWAY_SERVICE_KEY: ${{ secrets.SUBWAY_SERVICE_KEY }}
           FORCE: ${{ inputs.force }}
@@ -51,6 +72,7 @@ jobs:
       # 공개 저장소는 60일 동안 커밋이 없으면 GitHub 이 예약 실행을 멈춘다 → 시간표가 그대로여도 확인한 날(last_check.txt)은 커밋.
       # 폰은 manifest.json 의 fetched 만 보므로 시간표가 바뀌지 않은 달에는 다시 받지 않는다.
       - name: 올리기 (바뀐 것이 없어도 확인한 날은 남김)
+        if: steps.gate.outputs.skip != 'true'
         run: |
           now=$(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M')
           if git diff --quiet -- subway/v1; then
